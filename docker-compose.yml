@@ -1,0 +1,48 @@
+# Base de datos persistente del dashboard.
+# Las variables salen del .env de esta carpeta (Docker Compose lo carga automáticamente).
+name: dashboard-fal-ai
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: fal-dashboard-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-fal_dashboard}
+      MYSQL_USER: ${DB_USER:-fal_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Define DB_ROOT_PASSWORD en .env}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # Las imágenes se guardan como LONGBLOB: permitimos paquetes grandes
+      - --max-allowed-packet=256M
+    ports:
+      - "127.0.0.1:${DB_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # Interfaz web opcional para inspeccionar la base de datos: npm run db:adminer
+  adminer:
+    image: adminer:latest
+    container_name: fal-dashboard-adminer
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8081}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+    name: fal_dashboard_mysql_data

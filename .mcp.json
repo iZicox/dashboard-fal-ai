@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fal-docs": {
+      "type": "http",
+      "url": "https://fal.ai/docs/mcp"
+    }
+  }
+}

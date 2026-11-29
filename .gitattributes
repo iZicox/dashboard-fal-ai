@@ -1,0 +1,6 @@
+# Finales de línea LF en todo el proyecto (evita cambios fantasma con core.autocrlf en Windows)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
