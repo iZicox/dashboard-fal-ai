@@ -29,8 +29,9 @@ import {
   systemPrompt,
   thinkingLevel,
 } from '../params.js';
+import { EXACT_4_5 } from '../exact-size.js';
 
-const RATIOS = ['21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16'];
+const RATIOS = ['21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', EXACT_4_5, '3:4', '2:3', '9:16'];
 const EXTREME_RATIOS = ['4:1', '1:4', '8:1', '1:8'];
 
 /* ---- Precios (fal.ai/models/<endpoint>) ----

@@ -33,6 +33,7 @@ import type { CostsService } from '../costs/costs.service.js';
 import type { CostEstimateResponse } from '../costs/costs.types.js';
 import type { ModelRegistry } from '../models/model.registry.js';
 import type { GenerationMode, ParamValues } from '../models/model.types.js';
+import { exactOutputSize } from '../models/exact-size.js';
 import { buildModelInput, resolveParams } from '../models/param-resolver.js';
 import { PRICES_CHECKED_AT, estimateCost, type CostEstimate, type ImageDims } from '../models/pricing.js';
 import type { GenerationsRepository } from './generations.repository.js';
@@ -412,7 +413,8 @@ export class GenerationsService {
       }
 
       const outputs: Asset[] = [];
-      for (const image of images) outputs.push(await this.assets.storeRemoteImage(image.url, image.file_name));
+      const size = exactOutputSize(generation.params);
+      for (const image of images) outputs.push(await this.assets.storeRemoteImage(image.url, image.file_name, size));
 
       await this.repo.markCompleted(id, {
         requestId: result.requestId,

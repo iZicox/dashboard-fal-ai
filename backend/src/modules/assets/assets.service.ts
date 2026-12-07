@@ -48,6 +48,15 @@ export interface AssetsServiceOptions {
   providerUrlTtlMs: number;
 }
 
+/** Ajusta a la medida exacta conservando el formato; recorta desde el centro solo si la proporción difiere. */
+async function resizeExact(data: Buffer, { width, height }: { width: number; height: number }): Promise<Buffer> {
+  const image = sharp(data).resize(width, height, { fit: 'cover' });
+  const { format } = await sharp(data).metadata();
+  if (format === 'jpeg') image.jpeg({ quality: 95 });
+  if (format === 'webp') image.webp({ quality: 95 });
+  return image.toBuffer();
+}
+
 export class AssetsService {
   private readonly repo: AssetsRepository;
   private readonly storages: Record<StorageDriver, BlobStorage>;
@@ -119,7 +128,7 @@ export class AssetsService {
   }
 
   /** Descarga una imagen generada (URL o data URI) y la guarda como asset de salida. */
-  async storeRemoteImage(url: string, fileName?: string): Promise<Asset> {
+  async storeRemoteImage(url: string, fileName?: string, size?: { width: number; height: number } | null): Promise<Asset> {
     let data: Buffer;
     if (url.startsWith('data:')) {
       const base64 = url.slice(url.indexOf(',') + 1);
@@ -129,8 +138,13 @@ export class AssetsService {
       if (!response.ok) throw new Error(`No se pudo descargar la imagen generada (${response.status})`);
       data = Buffer.from(await response.arrayBuffer());
     }
-    const remote = url.startsWith('data:') ? null : url;
-    return this.create({ data, kind: 'output', originalName: fileName ?? null, sourceUrl: remote, falUrl: remote });
+    let remote = url.startsWith('data:') ? null : url;
+    const sourceUrl = remote;
+    if (size) {
+      data = await resizeExact(data, size);
+      remote = null; // la copia de fal tiene otra medida: si se reutiliza, se sube la ajustada
+    }
+    return this.create({ data, kind: 'output', originalName: fileName ?? null, sourceUrl, falUrl: remote });
   }
 
   async getById(id: string): Promise<Asset> {

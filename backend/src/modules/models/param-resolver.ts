@@ -11,6 +11,7 @@ import type {
   ParamValue,
   ParamValues,
 } from './model.types.js';
+import { toProviderParams } from './exact-size.js';
 
 const isEmpty = (value: unknown) =>
   value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
@@ -76,7 +77,7 @@ export function resolveParams(definitions: ParamDefinition[], raw: Record<string
 
 /** Payload estándar: { prompt, ...params, <campo de imagen>: url | urls }. */
 export function defaultBuildInput(mode: ModeDefinition, ctx: BuildInputContext): Record<string, unknown> {
-  const input: Record<string, unknown> = { prompt: ctx.prompt, ...ctx.params };
+  const input: Record<string, unknown> = { prompt: ctx.prompt, ...toProviderParams(ctx.params) };
   if (mode.imageInput && ctx.imageUrls.length > 0) {
     input[mode.imageInput.field] = mode.imageInput.multiple ? ctx.imageUrls : ctx.imageUrls[0];
   }

@@ -9,6 +9,7 @@ import type {
   SelectParam,
   TextParam,
 } from './model.types.js';
+import { EXACT_4_5 } from './exact-size.js';
 
 const IMAGE_SIZE_LABELS: Record<string, string> = {
   auto: 'Automático (según la referencia)',
@@ -21,6 +22,7 @@ const IMAGE_SIZE_LABELS: Record<string, string> = {
   '1024x1024': 'Cuadrado 1024 × 1024',
   '1536x1024': 'Horizontal 1536 × 1024',
   '1024x1536': 'Vertical 1024 × 1536',
+  [EXACT_4_5]: 'Vertical 4:5 · 1080 × 1350',
 };
 
 const ASPECT_RATIO_LABELS: Record<string, string> = {
@@ -32,6 +34,7 @@ const ASPECT_RATIO_LABELS: Record<string, string> = {
   '5:4': '5:4 · Casi cuadrado',
   '1:1': '1:1 · Cuadrado',
   '4:5': '4:5 · Retrato (Instagram)',
+  [EXACT_4_5]: '4:5 · 1080 × 1350 px exactos',
   '3:4': '3:4 · Vertical',
   '2:3': '2:3 · Foto vertical',
   '9:16': '9:16 · Vertical (stories)',

@@ -4,11 +4,13 @@ Aplicación web local para generar imágenes con los modelos de **fal.ai**:
 
 | Familia | Modelos | Texto → Imagen | Imagen → Imagen |
 |---|---|---|---|
-| **GPT Image** (OpenAI) | GPT Image 2, GPT Image 1.5 | ✔ | ✔ (hasta 16 referencias) |
+| **GPT Image** (OpenAI) | GPT Image 2.6 Flare y Sunburst, GPT Image 2, GPT Image 1.5 | ✔ | ✔ (hasta 16 referencias) |
 | **Nano Banana** (Google) | Nano Banana 2.1, Pro, 2 y original | ✔ | ✔ (hasta 14 referencias) |
 | **Z-Image** (Tongyi-MAI) | Z-Image Turbo | ✔ | ✔ (1 referencia) |
 
 Incluye **historial** de todas las ejecuciones (prompt, parámetros, referencias, resultados y la petición y respuesta de fal), **plantillas reutilizables** (prompt base con `{{variables}}` + imágenes de referencia fijas o reemplazables), **control de gastos** (coste estimado antes de generar, coste real cuando fal lo factura y resumen de todo lo gastado) y persistencia completa en **MySQL dentro de Docker** (también las imágenes).
+
+Todos los modelos salvo GPT Image 1.5 permiten salida **4:5 de 1080×1350 px** (se genera en 4:5 y se ajusta a esa medida al guardar).
 
 **Stack:** Node 24 · Express 5 + TypeScript (backend) · React 19 + Vite + TanStack Query (frontend) · MySQL 8.4 (Docker).
 

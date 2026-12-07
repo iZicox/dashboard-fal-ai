@@ -6,11 +6,12 @@
 import type { ModelFamily, ParamDefinition } from '../model.types.js';
 import { enableSafetyChecker, imageSize, numImages, outputFormat, seed } from '../params.js';
 import { perMegapixelPricing } from '../pricing.js';
+import { EXACT_4_5 } from '../exact-size.js';
 
 /** fal.ai/models/fal-ai/z-image/turbo: 0,005 US$ por megapíxel; la expansión del prompt suma 0,0025 US$. */
 const pricing = perMegapixelPricing({ pricePerMegapixel: 0.005, promptExpansionFee: 0.0025 });
 
-const SIZES = ['square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'landscape_4_3', 'landscape_16_9'];
+const SIZES = ['square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'landscape_4_3', 'landscape_16_9', EXACT_4_5];
 
 const common: ParamDefinition[] = [
   numImages(4),

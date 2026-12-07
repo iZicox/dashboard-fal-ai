@@ -1,6 +1,7 @@
 /**
  * Familia GPT Image (OpenAI) en fal.
  * Docs: https://fal.ai/models/openai/gpt-image-2/api
+ *       https://fal.ai/models/openai/gpt-image-2.6/flare/edit/api
  *       https://fal.ai/docs/model-api-reference/image-generation-api/gpt-image-1.5
  */
 import type { ModelFamily } from '../model.types.js';
@@ -23,8 +24,10 @@ import {
   outputFormat,
   quality,
 } from '../params.js';
+import { EXACT_4_5 } from '../exact-size.js';
+import type { ModelDefinition, ParamDefinition } from '../model.types.js';
 
-const PRESET_SIZES = ['square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'landscape_4_3', 'landscape_16_9'];
+const PRESET_SIZES = ['square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'landscape_4_3', 'landscape_16_9', EXACT_4_5];
 const LEGACY_SIZES = ['1024x1024', '1536x1024', '1024x1536'];
 
 /** Por debajo de esto (0,05 céntimos) el texto del prompt no se desglosa. */
@@ -153,12 +156,109 @@ function gptImage15Pricing(mode: 'textToImage' | 'edit'): PricingRule {
   };
 }
 
+/* ---- GPT Image 2.6 · Flare y Sunburst (misma API y misma tarifa) ----
+ * Tabla «Estimated output cost per image» de fal.ai/models/openai/gpt-image-2.6/flare/edit,
+ * consultada el 2026-12-07. Solo cuenta la imagen generada. */
+type Gpt26Quality = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+const GPT26_QUALITIES: Gpt26Quality[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** [ancho, alto, low, medium, high, xhigh, max] */
+const GPT_IMAGE_26_TABLE: number[][] = [
+  [1024, 768, 0.01689, 0.02979, 0.03612, 0.0642, 0.14445],
+  [1024, 1024, 0.02469, 0.04347, 0.05268, 0.09366, 0.21072],
+  [1536, 1536, 0.03516, 0.06216, 0.07533, 0.13392, 0.30132],
+  [2048, 2048, 0.05001, 0.08832, 0.10704, 0.19029, 0.42816],
+  [2880, 2880, 0.08304, 0.14682, 0.1779, 0.31626, 0.71157],
+  [1024, 1536, 0.01992, 0.03396, 0.04116, 0.07377, 0.16464],
+  [1920, 1072, 0.01851, 0.03138, 0.03945, 0.07014, 0.1578],
+  [2560, 1440, 0.02583, 0.04731, 0.05529, 0.09828, 0.2211],
+  [3840, 2160, 0.04674, 0.08565, 0.10008, 0.1779, 0.40026],
+];
+/** Una referencia de ~1024×1024 (misma aproximación que en GPT Image 2). */
+const GPT_IMAGE_26_PER_REFERENCE = 0.009;
+
+/** Fila más parecida: primero por forma (el precio depende mucho de ella) y luego por píxeles. */
+function nearestGpt26Row(width: number, height: number): number[] {
+  const shape = (w: number, h: number) => Math.log(Math.max(w, h) / Math.min(w, h));
+  const distance = ([w, h]: number[]) => Math.abs(Math.log(w! * h!) - Math.log(width * height)) + 2 * Math.abs(shape(w!, h!) - shape(width, height));
+  return GPT_IMAGE_26_TABLE.reduce((best, row) => (distance(row) < distance(best) ? row : best));
+}
+
+const gptImage26Pricing: PricingRule = (ctx) => {
+  const images = imageCount(ctx);
+  const size = resolveOutputSize(ctx);
+  const row = nearestGpt26Row(size.width, size.height);
+  const chosen = GPT26_QUALITIES.find((value) => value === ctx.params.quality) ?? 'high';
+  const perImage = row[2 + GPT26_QUALITIES.indexOf(chosen)]!;
+  const lines: CostLine[] = [
+    { label: `${imagesLabel(images)} × ${formatUsd(perImage)} (calidad ${chosen}, ${row[0]}×${row[1]})`, amountUsd: perImage * images },
+  ];
+  if (ctx.inputs.length > 0) {
+    const count = ctx.inputs.length;
+    lines.push({ label: `${count} referencia${count === 1 ? '' : 's'} (aprox.)`, amountUsd: count * GPT_IMAGE_26_PER_REFERENCE });
+  }
+  const promptTokens = estimateTokens(ctx.prompt);
+  const promptCost = promptTokens * GPT_IMAGE_2_TEXT_INPUT_PER_TOKEN;
+  if (promptCost >= MIN_VISIBLE_USD) lines.push({ label: `Texto del prompt (~${promptTokens} tokens)`, amountUsd: promptCost });
+
+  const notes = ['fal factura por tokens; el razonamiento se cobra aparte y no está en esta estimación.'];
+  if (ctx.params.quality === 'auto') notes.push('Con calidad automática se toma el precio de calidad alta.');
+  return buildEstimate({ images, basis: 'Tabla de fal por calidad y tamaño', accuracy: 'approximate', lines, notes });
+};
+
+const gpt26Params = (sizes: string[], sizeDefault: string): ParamDefinition[] => [
+  imageSize(sizes, sizeDefault),
+  quality(['auto', ...GPT26_QUALITIES], 'high'),
+  {
+    key: 'reasoning_effort',
+    label: 'Nivel de razonamiento',
+    type: 'select',
+    options: [
+      { value: 'low', label: 'Bajo (más barato)' },
+      { value: 'medium', label: 'Medio' },
+      { value: 'high', label: 'Alto' },
+    ],
+    default: 'high',
+    advanced: true,
+  },
+  background(),
+  numImages(10),
+  outputFormat(),
+  outputCompression(),
+  enableSafetyChecker(),
+];
+
+function gptImage26(variant: 'flare' | 'sunburst', name: string, description: string, badges: string[]): ModelDefinition {
+  return {
+    id: `gpt-image-2.6-${variant}`,
+    familyId: 'gpt-image',
+    name,
+    provider: 'OpenAI',
+    description,
+    badges,
+    modes: {
+      'text-to-image': {
+        endpointId: `openai/gpt-image-2.6/${variant}/text-to-image`,
+        pricing: gptImage26Pricing,
+        params: gpt26Params(PRESET_SIZES, 'landscape_4_3'),
+      },
+      'image-to-image': {
+        endpointId: `openai/gpt-image-2.6/${variant}/edit`,
+        pricing: gptImage26Pricing,
+        imageInput: { field: 'image_urls', multiple: true, min: 1, max: 16 },
+        params: gpt26Params(['auto', ...PRESET_SIZES], 'auto'),
+      },
+    },
+  };
+}
+
 export const gptImageFamily: ModelFamily = {
   id: 'gpt-image',
   name: 'GPT Image',
   provider: 'OpenAI',
   description: 'Modelos de imagen de OpenAI. Destacan en texto dentro de la imagen y en ediciones precisas.',
   models: [
+    gptImage26('flare', 'GPT Image 2.6 Flare', 'Rápido y versátil, la opción para el día a día. Edita con hasta 16 referencias.', ['Nuevo', 'Rápido']),
+    gptImage26('sunburst', 'GPT Image 2.6 Sunburst', 'Para piezas premium con mucho detalle. Edita con hasta 16 referencias.', ['Nuevo', 'Detalle']),
     {
       id: 'gpt-image-2',
       familyId: 'gpt-image',
