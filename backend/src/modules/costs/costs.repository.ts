@@ -27,7 +27,7 @@ interface CostRow {
 
 /** Gasto que cuenta de cada fila (ver effectiveCost en costs.types.ts). */
 const EFFECTIVE_SQL = `(CASE WHEN c.actual_usd IS NOT NULL THEN c.actual_usd
-                             WHEN c.status = 'failed' THEN 0
+                             WHEN c.status IN ('failed', 'cancelled') THEN 0
                              ELSE c.estimated_usd END)`;
 
 export interface NewCostRecord {
@@ -123,6 +123,17 @@ export class CostsRepository {
     );
   }
 
+  /** Retirada de la cola de fal antes de procesarse: no se cobra y no hay nada que consultar. */
+  async markCancelled(generationId: string, requestId: string | null): Promise<void> {
+    await run(
+      this.db,
+      `UPDATE generation_costs
+       SET status = 'cancelled', fal_request_id = COALESCE(?, fal_request_id), finished_at = ?, images = 0, sync_status = 'skipped'
+       WHERE generation_id = ?`,
+      [requestId, new Date(), generationId],
+    );
+  }
+
   async getMany(generationIds: string[]): Promise<CostRecord[]> {
     if (generationIds.length === 0) return [];
     const rows = await select<CostRow>(
@@ -199,6 +210,7 @@ export class CostsRepository {
       `SELECT COUNT(*) AS requests,
               SUM(c.status = 'completed') AS completed,
               SUM(c.status = 'failed') AS failed,
+              SUM(c.status = 'cancelled') AS cancelled,
               SUM(c.status = 'pending') AS pending,
               SUM(CASE WHEN c.status = 'completed' THEN c.images ELSE 0 END) AS images,
               SUM(CASE WHEN c.status <> 'pending' THEN ${EFFECTIVE_SQL} ELSE 0 END) AS spent,
@@ -221,6 +233,7 @@ export class CostsRepository {
       requests: toNumber(row?.requests),
       completed: toNumber(row?.completed),
       failed: toNumber(row?.failed),
+      cancelled: toNumber(row?.cancelled),
       pending: toNumber(row?.pending),
       images,
       avgPerImageUsd: images > 0 ? spentCompleted / images : null,

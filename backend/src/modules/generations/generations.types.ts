@@ -2,7 +2,7 @@ import type { AssetDto } from '../assets/assets.types.js';
 import type { GenerationCostDto } from '../costs/costs.types.js';
 import type { GenerationMode, ParamValues } from '../models/model.types.js';
 
-export const GENERATION_STATUSES = ['queued', 'running', 'completed', 'failed'] as const;
+export const GENERATION_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'] as const;
 export type GenerationStatus = (typeof GENERATION_STATUSES)[number];
 
 /** Valores con los que se ejecutó una plantilla (para poder repetirla o auditarla). */
@@ -45,6 +45,20 @@ export interface GenerationDto
   outputs: AssetDto[];
   /** Coste estimado y, cuando fal lo factura, real. */
   cost: GenerationCostDto | null;
+  /** Estado en vivo mientras se ejecuta en este proceso (null si ya terminó). */
+  queue: GenerationQueueDto | null;
+}
+
+/**
+ * preparing: aún no se ha enviado a fal (subiendo referencias) · in_queue: esperando
+ * turno en fal · in_progress: fal la está generando (ya no se puede cancelar sin coste).
+ */
+export interface GenerationQueueDto {
+  phase: 'preparing' | 'in_queue' | 'in_progress';
+  /** Peticiones por delante en la cola de fal, si fal la informa. */
+  position: number | null;
+  cancellable: boolean;
+  cancelRequested: boolean;
 }
 
 export interface GenerationFilters {

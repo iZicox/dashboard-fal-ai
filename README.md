@@ -34,7 +34,7 @@ npm run dev
 
 - Frontend: http://localhost:5173
 - API: http://127.0.0.1:4000/api (salud: `/api/health`)
-- Las migraciones se aplican solas al arrancar el backend (`DB_AUTO_MIGRATE=true`) e incluyen la plantilla de ejemplo **«Producto e-commerce con reseñas»**.
+- Las migraciones se aplican solas al arrancar el backend (`DB_AUTO_MIGRATE=true`) e incluyen la plantilla de ejemplo **«Producto e-commerce con reseñas»** y 8 plantillas de **anuncios para redes sociales** (ver [Plantillas incluidas](#plantillas-incluidas)).
 
 ### Otros comandos
 
@@ -96,8 +96,10 @@ Cada módulo del backend sigue la misma forma: **routes** (HTTP + validación zo
 
 1. `POST /api/generations` valida modelo, modo, parámetros e imágenes contra el catálogo y guarda la ejecución como `queued` → responde **202** al momento.
 2. En segundo plano: sube las referencias al CDN de fal (con caché), llama al endpoint con `fal.subscribe`, guarda el `request_id` en cuanto fal lo asigna, **descarga las imágenes generadas** y las guarda en MySQL (no dependemos de que fal las conserve), y marca `completed` o `failed` con un mensaje claro.
-3. El frontend consulta el estado cada 1,5 s hasta que termina.
+3. El frontend consulta el estado cada 1,5 s hasta que termina, con la posición en la cola de fal mientras espera.
 4. Si el backend se reinicia a mitad, al arrancar **retoma** las peticiones que ya tenían `request_id`.
+
+**Cancelar.** Mientras la generación no ha empezado a generarse, el botón *Cancelar* la detiene sin coste: si aún no se ha enviado, no se envía; si espera en la cola de fal, fal la retira y no la procesa. Cuando fal ya la está generando no se ofrece, porque fal la terminaría y cobraría igual. Queda con el estado **Cancelada** y cuenta 0 en los gastos.
 
 ### Modelo de datos (MySQL)
 
@@ -115,6 +117,23 @@ Al borrar una generación o plantilla, las imágenes que dejan de usarse se elim
 - Imágenes: **fijas** (se envían siempre: un fondo, un logo, un estilo), **reemplazables** (se pueden cambiar en cada uso) o **huecos** sin imagen por defecto (se suben al usarla, p. ej. la foto del producto).
 - Al usarla se puede cargar la última ejecución, cambiar solo lo necesario, añadir referencias puntuales o probar con otro modelo.
 - Cualquier generación del historial (o el borrador del Estudio) se puede **guardar como plantilla**.
+
+### Plantillas incluidas
+
+Categoría **Anuncios redes sociales** (todas parten de la foto real del producto y piden al modelo que la respete tal cual):
+
+| Plantilla | Formato | Modelo |
+|---|---|---|
+| Anuncio lifestyle: producto en escena | 4:5 feed | Nano Banana 2.1 |
+| Anuncio de oferta con texto (titular, texto secundario, botón y logotipo opcional) | 1:1 | GPT Image 2 |
+| Anuncio para Stories y Reels (respeta las zonas que tapa la interfaz) | 9:16 | Nano Banana 2.1 |
+| Estilo UGC: cliente con el producto | 4:5 | Nano Banana 2.1 |
+| Beneficios del producto con iconos | 4:5 | Nano Banana 2.1 |
+| Bodegón de producto para catálogo | 1:1 | Nano Banana 2.1 |
+| Campaña de temporada (Black Friday, Navidad…) | 4:5 | Nano Banana 2.1 |
+| Problema y solución: antes y después | 1:1 | Nano Banana 2.1 |
+
+Están definidas en `backend/src/db/migrations/data/social-ad-templates.ts` y un test comprueba que sus parámetros y variables son válidos.
 
 ---
 
@@ -171,6 +190,7 @@ El Estudio, el editor de plantillas y la validación del backend se adaptan solo
 | GET | `/api/generations` | Historial con filtros (`modelId`, `mode`, `status`, `search`, `favorite`, `templateId`) y paginación |
 | GET · PATCH · DELETE | `/api/generations/:id` | Detalle · favorito · borrar |
 | POST | `/api/generations/:id/rerun` | Repetir |
+| POST | `/api/generations/:id/cancel` | Cancelar mientras espera en la cola (sin coste) |
 | GET · POST | `/api/templates` | Listar · crear |
 | GET · PUT · DELETE | `/api/templates/:id` | Detalle · editar · borrar |
 | POST | `/api/templates/:id/run` | Ejecutar `{ variables, images, extraAssetIds?, modelId?, params? }` |

@@ -11,13 +11,22 @@
  *
  * Cada generación deja además su coste en el registro de gastos (módulo costs):
  * el estimado al encolarla, recalculado al terminar con las imágenes devueltas.
+ *
+ * Cancelar (cancel()) solo se permite mientras la petición no ha empezado a
+ * generarse: si aún no se ha enviado, no se envía; si espera en la cola de fal,
+ * fal la retira y no se cobra. Una vez en curso, fal la terminaría y cobraría igual.
  */
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from '../../core/errors.js';
 import { createLogger } from '../../core/logger.js';
 import type { Paginated, PaginationQuery } from '../../core/pagination.js';
 import { paginate } from '../../core/pagination.js';
-import { describeProviderError, type ImageGenerationProvider } from '../../providers/fal/fal.gateway.js';
+import {
+  describeProviderError,
+  type ImageGenerationProvider,
+  type ProviderCancelOutcome,
+  type ProviderRunHooks,
+} from '../../providers/fal/fal.gateway.js';
 import type { AssetsService } from '../assets/assets.service.js';
 import { toAssetDto, type Asset } from '../assets/assets.types.js';
 import type { CostsService } from '../costs/costs.service.js';
@@ -27,7 +36,7 @@ import type { GenerationMode, ParamValues } from '../models/model.types.js';
 import { buildModelInput, resolveParams } from '../models/param-resolver.js';
 import { PRICES_CHECKED_AT, estimateCost, type CostEstimate, type ImageDims } from '../models/pricing.js';
 import type { GenerationsRepository } from './generations.repository.js';
-import type { Generation, GenerationDto, GenerationFilters, TemplateRunValues } from './generations.types.js';
+import type { Generation, GenerationDto, GenerationFilters, GenerationQueueDto, TemplateRunValues } from './generations.types.js';
 
 const log = createLogger('generations');
 
@@ -52,6 +61,32 @@ export interface EstimateGenerationCommand {
 
 const toDims = (asset: Asset): ImageDims => ({ width: asset.width, height: asset.height });
 
+/** Estado en memoria de una generación que este proceso está ejecutando. */
+interface RunState {
+  /** preparing: subiendo referencias · submitting: enviándola a fal · in_queue / in_progress: lo que dice fal. */
+  phase: 'preparing' | 'submitting' | 'in_queue' | 'in_progress';
+  position: number | null;
+  requestId: string | null;
+  endpointId: string;
+  /** Corta la espera del resultado cuando fal confirma que la ha retirado de la cola. */
+  abort: AbortController;
+  /** El usuario ha pedido cancelarla. */
+  cancelRequested: boolean;
+  /** Cancelada de verdad: no llegó a enviarse o fal la retiró de la cola. */
+  cancelled: boolean;
+  /** Se resuelve cuando process() termina, sea como sea. */
+  done: Promise<void>;
+}
+
+class GenerationCancelledError extends Error {
+  constructor() {
+    super('Generación cancelada');
+    this.name = 'GenerationCancelledError';
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 interface ProviderImage {
   url: string;
   file_name?: string;
@@ -67,7 +102,7 @@ function extractImages(data: Record<string, unknown>): ProviderImage[] {
 
 export class GenerationsService {
   /** Generaciones que este proceso está ejecutando ahora mismo. */
-  private readonly active = new Set<string>();
+  private readonly active = new Map<string, RunState>();
 
   constructor(
     private readonly repo: GenerationsRepository,
@@ -192,6 +227,38 @@ export class GenerationsService {
     return created;
   }
 
+  /** Cancela una generación que aún no ha empezado a generarse (ver cabecera). */
+  async cancel(id: string): Promise<GenerationDto> {
+    const generation = await this.getEntity(id);
+    const state = this.active.get(id);
+    if (!state || (generation.status !== 'queued' && generation.status !== 'running')) {
+      throw new ConflictError('Esta generación ya ha terminado: no hay nada que cancelar.');
+    }
+    if (state.cancelRequested) return this.getById(id);
+    if (state.phase === 'in_progress') {
+      throw new ConflictError('fal ya la está generando: solo se pueden cancelar las que siguen en cola (si no, se cobraría igual).');
+    }
+
+    state.cancelRequested = true;
+    if (state.phase === 'in_queue' && state.requestId) {
+      let outcome: ProviderCancelOutcome;
+      try {
+        outcome = await this.cancelAtFal(id, state);
+      } catch (error) {
+        state.cancelRequested = false;
+        throw new ServiceUnavailableError(describeProviderError(error));
+      }
+      if (outcome === 'cancellation_requested') {
+        throw new ConflictError('fal acababa de empezar a generarla: le ha llegado la orden de parar, pero puede terminar y cobrarse.');
+      }
+      if (outcome === 'already_completed') throw new ConflictError('Ya había terminado en fal; el resultado aparecerá en unos segundos.');
+      if (outcome === 'not_found') throw new ConflictError('fal no encuentra esta petición.');
+    }
+    // Si aún no estaba en la cola, process() no la envía (o la cancela en cuanto fal le da un id).
+    await Promise.race([state.done, sleep(8000)]);
+    return this.getById(id);
+  }
+
   async rerun(id: string): Promise<GenerationDto> {
     const original = await this.getEntity(id);
     return this.create({
@@ -253,32 +320,83 @@ export class GenerationsService {
 
   private schedule(id: string): void {
     if (this.active.has(id)) return;
-    this.active.add(id);
-    void this.process(id).finally(() => this.active.delete(id));
+    const state: RunState = {
+      phase: 'preparing',
+      position: null,
+      requestId: null,
+      endpointId: '',
+      abort: new AbortController(),
+      cancelRequested: false,
+      cancelled: false,
+      done: Promise.resolve(),
+    };
+    this.active.set(id, state);
+    state.done = this.process(id, state)
+      .catch((error) => log.error(`Error inesperado en la generación ${id}`, error))
+      .finally(() => this.active.delete(id));
   }
 
-  private async process(id: string): Promise<void> {
+  /** Pide a fal que la retire de la cola; si lo confirma, deja de esperar el resultado. */
+  private async cancelAtFal(id: string, state: RunState): Promise<ProviderCancelOutcome> {
+    const outcome = await this.provider.cancel(state.endpointId, state.requestId!);
+    if (outcome === 'cancelled') {
+      state.cancelled = true;
+      state.abort.abort(new GenerationCancelledError());
+    } else {
+      state.cancelRequested = false; // sigue su curso
+      log.warn(`fal no canceló la generación ${id}: ${outcome}`);
+    }
+    return outcome;
+  }
+
+  private async process(id: string, state: RunState): Promise<void> {
     const generation = await this.repo.findById(id);
     if (!generation) return;
     const startedAt = generation.startedAt ?? new Date();
-    let requestId = generation.falRequestId;
+    state.endpointId = generation.endpointId;
+    state.requestId = generation.falRequestId;
 
     try {
       const { mode } = this.registry.getMode(generation.modelId, generation.mode);
       await this.repo.markRunning(id);
       const inputs = await this.assets.getManyOrdered(generation.inputAssetIds);
 
+      const hooks: ProviderRunHooks = {
+        signal: state.abort.signal,
+        onStatus: (status, position) => {
+          if (status === 'IN_QUEUE') {
+            state.phase = 'in_queue';
+            state.position = position ?? null;
+          } else if (status === 'IN_PROGRESS') {
+            state.phase = 'in_progress';
+            state.position = null;
+          }
+        },
+      };
+
       let result;
       if (generation.falRequestId) {
-        result = await this.provider.resume(generation.endpointId, generation.falRequestId);
+        state.phase = 'in_queue'; // hasta que fal informe de otra cosa
+        result = await this.provider.resume(generation.endpointId, generation.falRequestId, hooks);
       } else {
         const imageUrls = await Promise.all(inputs.map((asset) => this.assets.getProviderUrl(asset)));
         const payload = buildModelInput(mode, { prompt: generation.prompt, params: generation.params, imageUrls });
         await this.repo.setRequestPayload(id, payload);
+        if (state.cancelRequested) throw new GenerationCancelledError(); // nunca llegó a enviarse
+        state.phase = 'submitting';
         result = await this.provider.run(generation.endpointId, payload, {
+          ...hooks,
           onEnqueue: (assigned) => {
-            requestId = assigned;
+            state.requestId = assigned;
+            state.phase = 'in_queue';
             this.repo.setRequestId(id, assigned).catch((error) => log.warn('No se guardó el request id', error));
+            // Se pidió cancelar mientras se enviaba: se cancela ya, aún en la cola
+            if (state.cancelRequested) {
+              this.cancelAtFal(id, state).catch((error) => {
+                state.cancelRequested = false;
+                log.warn(`No se pudo cancelar ${id} en fal`, error);
+              });
+            }
           },
         });
       }
@@ -314,11 +432,32 @@ export class GenerationsService {
         .recordCompleted(id, { requestId: result.requestId, estimate })
         .catch((costError) => log.warn(`No se actualizó el coste de ${id}`, costError));
     } catch (error) {
+      if (state.cancelled || error instanceof GenerationCancelledError) {
+        log.info(`Generación ${id} cancelada${state.requestId ? ' en la cola de fal' : ' antes de enviarla'}`);
+        await this.repo.markCancelled(id).catch((dbError) => log.error('No se pudo marcar como cancelada', dbError));
+        await this.costs
+          .recordCancelled(id, state.requestId)
+          .catch((costError) => log.warn(`No se actualizó el coste de ${id}`, costError));
+        return;
+      }
       const message = describeProviderError(error);
       log.error(`Generación ${id} fallida: ${message}`);
       await this.repo.markFailed(id, message).catch((dbError) => log.error('No se pudo marcar como fallida', dbError));
-      await this.costs.recordFailed(id, requestId).catch((costError) => log.warn(`No se actualizó el coste de ${id}`, costError));
+      await this.costs
+        .recordFailed(id, state.requestId)
+        .catch((costError) => log.warn(`No se actualizó el coste de ${id}`, costError));
     }
+  }
+
+  private queueInfo(id: string): GenerationQueueDto | null {
+    const state = this.active.get(id);
+    if (!state) return null;
+    return {
+      phase: state.phase === 'submitting' ? 'preparing' : state.phase,
+      position: state.position,
+      cancellable: state.phase !== 'in_progress' && !state.cancelRequested,
+      cancelRequested: state.cancelRequested,
+    };
   }
 
   private estimateFor(
@@ -359,6 +498,7 @@ export class GenerationsService {
       inputs: inputAssetIds.flatMap(dto),
       outputs: outputAssetIds.flatMap(dto),
       cost: costs.get(rest.id) ?? null,
+      queue: this.queueInfo(rest.id),
     }));
   }
 }

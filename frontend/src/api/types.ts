@@ -1,7 +1,7 @@
 /** Tipos de la API del backend (reflejo de los DTO de backend/src/modules). */
 
 export type GenerationMode = 'text-to-image' | 'image-to-image';
-export type GenerationStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type GenerationStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 export type ParamValue = string | number | boolean;
 export type ParamValues = Record<string, ParamValue>;
 
@@ -92,6 +92,17 @@ export interface Generation {
   inputs: Asset[];
   outputs: Asset[];
   cost: GenerationCost | null;
+  /** Estado en vivo mientras se ejecuta (null si ya terminó). */
+  queue: GenerationQueue | null;
+}
+
+/** preparing: aún no se ha enviado · in_queue: esperando turno en fal · in_progress: fal la está generando. */
+export interface GenerationQueue {
+  phase: 'preparing' | 'in_queue' | 'in_progress';
+  /** Peticiones por delante en la cola de fal. */
+  position: number | null;
+  cancellable: boolean;
+  cancelRequested: boolean;
 }
 
 /* ---- Costes ---- */
@@ -163,6 +174,7 @@ export interface CostSummary {
     requests: number;
     completed: number;
     failed: number;
+    cancelled: number;
     pending: number;
     images: number;
     avgPerImageUsd: number | null;
@@ -184,7 +196,7 @@ export interface CostRecord {
   modelName: string;
   mode: GenerationMode;
   promptExcerpt: string;
-  status: 'pending' | 'completed' | 'failed';
+  status: 'pending' | 'completed' | 'failed' | 'cancelled';
   images: number;
   thumbnailUrl: string | null;
   createdAt: string;

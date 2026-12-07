@@ -76,6 +76,10 @@ export class CostsService {
     if (requestId) this.scheduleRetries();
   }
 
+  async recordCancelled(generationId: string, requestId: string | null): Promise<void> {
+    await this.repo.markCancelled(generationId, requestId);
+  }
+
   async getForGenerations(generationIds: string[]): Promise<Map<string, GenerationCostDto>> {
     const records = await this.repo.getMany(generationIds);
     return new Map(records.map((record) => [record.generationId, toGenerationCostDto(record)]));
@@ -198,6 +202,7 @@ export class CostsService {
     const startedAt = Date.now();
     let checked = 0;
     let updated = 0;
+    let queried = false;
     try {
       await this.repo.expireBefore(new Date(startedAt - BILLING_WINDOW_MS));
       for (let round = 0; round < MAX_ROUNDS_PER_SYNC; round++) {
@@ -210,6 +215,7 @@ export class CostsService {
           candidates.map((record) => record.falRequestId!),
           since,
         );
+        queried = true;
 
         const missing: string[] = [];
         for (const record of candidates) {
@@ -224,9 +230,12 @@ export class CostsService {
         await this.repo.markAttempt(missing, new Date(startedAt - GIVE_UP_AFTER_MS));
         checked += candidates.length;
       }
-      this.access = 'ok';
-      this.accessMessage = null;
-      this.lastSyncAt = new Date();
+      // Solo se sabe que la clave puede leer la facturación si fal ha respondido
+      if (queried) {
+        this.access = 'ok';
+        this.accessMessage = null;
+        this.lastSyncAt = new Date();
+      }
       if (updated > 0) log.info(`Coste real de ${updated} petición(es) sincronizado desde fal`);
     } catch (error) {
       if (error instanceof BillingAccessError) {

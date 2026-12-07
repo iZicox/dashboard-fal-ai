@@ -167,6 +167,13 @@ export class GenerationsRepository {
     ]);
   }
 
+  async markCancelled(id: string): Promise<void> {
+    await run(this.db, `UPDATE generations SET status = 'cancelled', error_message = NULL, completed_at = ? WHERE id = ?`, [
+      new Date(),
+      id,
+    ]);
+  }
+
   async setFavorite(id: string, isFavorite: boolean): Promise<void> {
     await run(this.db, 'UPDATE generations SET is_favorite = ? WHERE id = ?', [isFavorite ? 1 : 0, id]);
   }

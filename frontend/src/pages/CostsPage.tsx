@@ -202,7 +202,9 @@ function SpendTiles({ summary }: { summary: CostSummary }) {
       label: 'Peticiones',
       icon: Sparkles,
       value: count.format(totals.requests),
-      foot: `${totals.completed} completada${totals.completed === 1 ? '' : 's'} · ${totals.failed} fallida${totals.failed === 1 ? '' : 's'}`,
+      foot:
+        `${totals.completed} completada${totals.completed === 1 ? '' : 's'} · ${totals.failed} fallida${totals.failed === 1 ? '' : 's'}` +
+        (totals.cancelled > 0 ? ` · ${totals.cancelled} cancelada${totals.cancelled === 1 ? '' : 's'}` : ''),
     },
     {
       label: 'En curso',
@@ -451,7 +453,7 @@ function RecordRow({ record }: { record: CostRecord }) {
         <StatusBadge status={record.status === 'pending' ? 'running' : record.status} />
       </td>
       <td className="num">{record.status === 'completed' ? record.images : '—'}</td>
-      <td className="num">{record.status === 'failed' ? '—' : counted('estimate') ? <strong>≈ {formatUsd(record.estimatedUsd)}</strong> : `≈ ${formatUsd(record.estimatedUsd)}`}</td>
+      <td className="num">{record.status === 'failed' || record.status === 'cancelled' ? '—' : counted('estimate') ? <strong>≈ {formatUsd(record.estimatedUsd)}</strong> : `≈ ${formatUsd(record.estimatedUsd)}`}</td>
       <td className="num">
         {record.actualUsd !== null ? (
           <strong>{formatUsd(record.actualUsd)}</strong>

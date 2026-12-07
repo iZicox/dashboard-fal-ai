@@ -1,13 +1,13 @@
-import { AlertTriangle, Download, ExternalLink, ImagePlus, Maximize2, RotateCcw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Ban, Download, ExternalLink, ImagePlus, Maximize2, RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { isPending, useRerunGeneration } from '../api/hooks';
+import { isPending, useCancelGeneration, useRerunGeneration } from '../api/hooks';
 import { describeError } from '../api/http';
 import type { Generation } from '../api/types';
 import { formatDuration } from '../lib/format';
 import { CostTag } from './CostInfo';
 import { Lightbox } from './ui/Lightbox';
-import { StatusBadge } from './ui/Feedback';
+import { Spinner, StatusBadge } from './ui/Feedback';
 import { useToast } from './ui/Toast';
 
 interface GenerationResultProps {
@@ -22,6 +22,7 @@ export function GenerationResult({ generation, emptyText, onRerun }: GenerationR
   const [lightbox, setLightbox] = useState<number | null>(null);
   const navigate = useNavigate();
   const rerun = useRerunGeneration();
+  const cancel = useCancelGeneration();
   const toast = useToast();
 
   if (!generation) {
@@ -41,6 +42,29 @@ export function GenerationResult({ generation, emptyText, onRerun }: GenerationR
   const outputs = generation.outputs;
   const layout = outputs.length === 1 ? 'n1' : outputs.length === 2 ? 'n2' : 'many';
 
+  const handleCancel = async () => {
+    try {
+      const updated = await cancel.mutateAsync(generation.id);
+      if (updated.status === 'cancelled') toast.success('Cancelada: fal no la procesará y no se cobra');
+      else toast.info('Cancelando…');
+    } catch (error) {
+      toast.error(describeError(error));
+    }
+  };
+
+  const queue = generation.queue;
+  const pendingTitle = !queue
+    ? generation.status === 'queued'
+      ? 'En cola…'
+      : `Generando con ${generation.modelName}…`
+    : queue.cancelRequested
+      ? 'Cancelando…'
+      : queue.phase === 'preparing'
+        ? 'Preparando la petición…'
+        : queue.phase === 'in_queue'
+          ? `En la cola de fal.ai${queue.position ? ` · ${queue.position} por delante` : ''}…`
+          : `Generando con ${generation.modelName}…`;
+
   const handleRerun = async () => {
     try {
       const created = await rerun.mutateAsync(generation.id);
@@ -56,8 +80,24 @@ export function GenerationResult({ generation, emptyText, onRerun }: GenerationR
       {isPending(generation) && (
         <div className="result-empty">
           <div className="progress-bar" />
-          <strong className="muted">{generation.status === 'queued' ? 'En cola en fal.ai…' : 'Generando con ' + generation.modelName + '…'}</strong>
+          <strong className="muted">{pendingTitle}</strong>
           <span className="small">Puedes seguir trabajando: el resultado se guardará en el historial.</span>
+          {queue?.cancellable && (
+            <button className="btn btn-sm" onClick={handleCancel} disabled={cancel.isPending} title="Retirarla de la cola: no se cobra">
+              {cancel.isPending ? <Spinner /> : <Ban size={14} />} Cancelar
+            </button>
+          )}
+          {queue?.phase === 'in_progress' && <span className="hint">Ya no se puede cancelar: fal la está generando.</span>}
+        </div>
+      )}
+
+      {generation.status === 'cancelled' && (
+        <div className="result-empty">
+          <div className="big-icon">
+            <Ban size={28} />
+          </div>
+          <strong>Generación cancelada</strong>
+          <span className="small">Se canceló antes de que fal empezara a generarla, así que no se ha cobrado.</span>
         </div>
       )}
 

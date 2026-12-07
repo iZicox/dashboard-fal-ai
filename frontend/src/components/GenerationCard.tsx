@@ -1,4 +1,4 @@
-import { AlertTriangle, LayoutTemplate, Star } from 'lucide-react';
+import { AlertTriangle, Ban, LayoutTemplate, Star } from 'lucide-react';
 import { Link } from 'react-router';
 import { isPending } from '../api/hooks';
 import type { Generation } from '../api/types';
@@ -16,7 +16,12 @@ export function GenerationCard({ generation }: { generation: Generation }) {
         ) : isPending(generation) ? (
           <div className="placeholder-state">
             <Spinner large />
-            Generando…
+            {generation.queue?.phase === 'in_queue' ? 'En cola…' : 'Generando…'}
+          </div>
+        ) : generation.status === 'cancelled' ? (
+          <div className="placeholder-state">
+            <Ban size={22} />
+            Cancelada
           </div>
         ) : (
           <div className="placeholder-state danger">

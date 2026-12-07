@@ -86,6 +86,7 @@ export const api = {
     create: (input: CreateGenerationInput) => http.post<Generation>('/api/generations', input),
     estimate: (input: EstimateGenerationInput) => http.post<CostEstimateResponse>('/api/generations/estimate', input),
     rerun: (id: string) => http.post<Generation>(`/api/generations/${id}/rerun`),
+    cancel: (id: string) => http.post<Generation>(`/api/generations/${id}/cancel`),
     setFavorite: (id: string, isFavorite: boolean) => http.patch<Generation>(`/api/generations/${id}`, { isFavorite }),
     remove: (id: string) => http.delete(`/api/generations/${id}`),
   },

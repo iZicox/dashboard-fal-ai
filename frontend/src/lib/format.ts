@@ -63,4 +63,5 @@ export const STATUS_LABELS = {
   running: 'Generando',
   completed: 'Completada',
   failed: 'Fallida',
+  cancelled: 'Cancelada',
 } as const;

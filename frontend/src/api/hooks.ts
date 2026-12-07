@@ -141,6 +141,20 @@ export function useRerunGeneration() {
   return useMutation({ mutationFn: api.generations.rerun, onSuccess: onCreated });
 }
 
+/** Cancela una generación que aún espera en la cola de fal. */
+export function useCancelGeneration() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.generations.cancel,
+    onSuccess: (generation) => {
+      client.setQueryData(keys.generation(generation.id), generation);
+      client.invalidateQueries({ queryKey: ['generations'] });
+      invalidateActivity(client);
+    },
+    onError: (_error, id) => client.invalidateQueries({ queryKey: keys.generation(id) }),
+  });
+}
+
 export function useToggleFavorite() {
   const client = useQueryClient();
   return useMutation({

@@ -5,7 +5,7 @@ import type { CostEstimate } from '../models/pricing.js';
 export const COST_PERIODS = ['7d', '30d', '90d', 'month', 'all'] as const;
 export type CostPeriod = (typeof COST_PERIODS)[number];
 
-export type CostRecordStatus = 'pending' | 'completed' | 'failed';
+export type CostRecordStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
 /**
  * pending: aún no se ha encontrado en la facturación de fal · synced: coste real guardado ·
  * not_found: fal no la ha facturado (o ya no se puede consultar) · skipped: nunca llegó a fal.
@@ -42,7 +42,7 @@ export function effectiveCost(record: Pick<CostRecord, 'status' | 'actualUsd' | 
   source: CostSource;
 } {
   if (record.actualUsd !== null) return { usd: record.actualUsd, source: 'fal' };
-  if (record.status === 'failed') return { usd: 0, source: 'none' };
+  if (record.status === 'failed' || record.status === 'cancelled') return { usd: 0, source: 'none' };
   return { usd: record.estimatedUsd, source: 'estimate' };
 }
 
@@ -100,6 +100,7 @@ export interface CostTotals {
   requests: number;
   completed: number;
   failed: number;
+  cancelled: number;
   pending: number;
   images: number;
   avgPerImageUsd: number | null;

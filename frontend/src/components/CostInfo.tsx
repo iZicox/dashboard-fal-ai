@@ -107,6 +107,7 @@ function realCostStatus(generation: Generation, cost: GenerationCost, billing: B
   if (cost.source === 'fal') {
     return { text: `Facturado por fal${cost.syncedAt ? ` · comprobado ${formatDate(cost.syncedAt)}` : ''}.`, tone: 'good' };
   }
+  if (generation.status === 'cancelled') return { text: 'Cancelada en la cola: fal no la procesó y no se ha cobrado.', tone: 'info' };
   if (cost.syncStatus === 'skipped') return { text: 'No llegó a enviarse a fal, así que no tiene coste.', tone: 'info' };
   if (generation.status === 'queued' || generation.status === 'running') return { text: 'El coste real se sabrá cuando termine.', tone: 'info' };
   if (cost.syncStatus === 'not_found') {

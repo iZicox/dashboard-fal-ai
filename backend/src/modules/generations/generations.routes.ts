@@ -36,6 +36,11 @@ export function createGenerationsRouter(service: GenerationsService): Router {
     res.json(await service.setFavorite(req.params.id, body.isFavorite));
   });
 
+  /** Cancela una generación que aún espera en la cola de fal (no se cobra). */
+  router.post('/:id/cancel', async (req, res) => {
+    res.json(await service.cancel(req.params.id));
+  });
+
   router.post('/:id/rerun', async (req, res) => {
     res.status(202).json(await service.rerun(req.params.id));
   });

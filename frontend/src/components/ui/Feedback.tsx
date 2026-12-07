@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, Loader2, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, Clock, Loader2, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { GenerationStatus } from '../../api/types';
 import { STATUS_LABELS } from '../../lib/format';
@@ -49,6 +49,7 @@ const STATUS_STYLE: Record<GenerationStatus, { className: string; icon: LucideIc
   running: { className: 'accent', icon: Loader2 },
   completed: { className: 'good', icon: CheckCircle2 },
   failed: { className: 'danger', icon: AlertTriangle },
+  cancelled: { className: '', icon: Ban },
 };
 
 /** Estado siempre con icono + texto (nunca solo color). */
